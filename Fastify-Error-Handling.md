@@ -80,7 +80,7 @@ app.get('/user-payment', async (request, reply) => {
             // throw to custom error
             throw new PaymentRequiredError('User payment is required');
         }
-        return reply.send({statusCode: 200, data: request.query.name});
+        return reply.send({ statusCode: 200, data });
     } catch (error) {
         throw error;
     }
