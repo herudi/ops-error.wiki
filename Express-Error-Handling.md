@@ -39,9 +39,7 @@ app.use((err, req, res, next) => {
     const option = { 
         debug: true,
         request: req,
-        logging: (log) => {
-            // saveLogAsString(JSON.stringify(log))
-        }
+        // logging: (log) => saveLogAsString(JSON.stringify(log))
     };
     const data = getOpsError(err, option);
     return res.status(data.statusCode).json(data);
