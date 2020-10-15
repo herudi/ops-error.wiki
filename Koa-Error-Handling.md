@@ -1,4 +1,3 @@
-# Koa Error Handling
 Welcome to the ops-error wiki! <br>
 Error handling made in simple for your favorite nodejs framework.
 
