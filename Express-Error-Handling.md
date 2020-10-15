@@ -27,9 +27,7 @@ app.use('/user', (req, res, next) => {
         }
         return res.json({statusCode: 200, data: req.query.name});
     } catch (error) {
-        throw error;
-        // or
-        // next(error);
+        next(error);
     }
 });
 
@@ -84,7 +82,7 @@ app.use('/user-payment', async (req, res, next) => {
         }
         return res.json({ statusCode: 200, data });
     } catch (error) {
-        throw error;
+        next(error);
     }
 });
 
