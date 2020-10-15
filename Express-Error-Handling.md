@@ -82,7 +82,7 @@ app.use('/user-payment', async (req, res, next) => {
             // throw to custom error
             throw new PaymentRequiredError('User payment is required');
         }
-        return res.status(200).json({ statusCode: 200, data });
+        return res.json({ statusCode: 200, data });
     } catch (error) {
         throw error;
     }
