@@ -14,40 +14,102 @@ yarn add koa koa-router ops-error
 ```js
 const Koa = require('koa');
 const Router = require('koa-router');
-const { BadRequestError, getOpsError } = require('ops-error');
+const ops = require('ops-error');
 // or esm and typescript
-// import { BadRequestError, getOpsError } from "ops-error";
+// import ops from 'ops-error';
 
-const app = new Koa();
-const router = new Router();
-
-//handling error
-app.use(async (ctx, next) => {
-    try {
-        await next();
-    } catch (err) {
-        // optional config
-        const option = { 
-            debug: true,
-            request: ctx.request,
-            // logging: (log) => saveLogAsString(JSON.stringify(log))
-        };
-        const data = getOpsError(err, option);
+ops.config({
+    useDebug: false,
+    // useErrorResponse is error handling
+    useErrorResponse: (err, ctx) => {
+        const data = ops.getError(err, ctx.request);
         ctx.status = data.statusCode;
         ctx.body = data;
     }
 });
 
-// router
-router.get('/user', (ctx, next) => {
+const app = new Koa();
+const router = new Router();
+
+// with wrapper (without try and catch block)
+router.get('/user', ops.wrap((ctx) => {
+    if (!ctx.query.name) {
+        throw new ops.NotFoundError('query name not found. query name is required');
+    }
+    ctx.status = 200;
+    ctx.body = { statusCode: 200, data: ctx.query.name };
+}));
+
+// without wrapper (with try and catch block)
+router.get('/user2', (ctx) => {
     try {
         if (!ctx.query.name) {
-            throw new BadRequestError('Bad request. query name is required');
+            throw new ops.NotFoundError('query name not found. query name is required');
         }
         ctx.status = 200;
         ctx.body = { statusCode: 200, data: ctx.query.name };
-    } catch (error) {
-        throw error;
+    } catch (err) {
+        return ops.next(err, ctx);
+    }
+});
+
+app
+  .use(router.routes())
+  .use(router.allowedMethods());
+
+app.listen(3000, () => {
+    console.log('Success running ' + 3000);
+});
+
+```
+
+## Usage with Koa middleware error handling
+Just change useErrorResponse to false or remove useErrorResponse from config.
+
+```js
+
+const Koa = require('koa');
+const Router = require('koa-router');
+const ops = require('ops-error');
+
+ops.config({
+    useDebug: false,
+    useErrorResponse: false
+});
+
+const app = new Koa();
+const router = new Router();
+
+// handling error by Koa
+app.use((ctx, next) => {
+    try {
+        await next();
+    } catch (err) {
+        const data = ops.getError(err, ctx.request);
+        ctx.status = data.statusCode;
+        ctx.body = data;
+    }
+});
+
+// with wrapper (without try and catch block)
+router.get('/user', ops.wrap((ctx) => {
+    if (!ctx.query.name) {
+        throw new ops.NotFoundError('query name not found. query name is required');
+    }
+    ctx.status = 200;
+    ctx.body = { statusCode: 200, data: ctx.query.name };
+}));
+
+// without wrapper (with try and catch block)
+router.get('/user2', (ctx) => {
+    try {
+        if (!ctx.query.name) {
+            throw new ops.NotFoundError('query name not found. query name is required');
+        }
+        ctx.status = 200;
+        ctx.body = { statusCode: 200, data: ctx.query.name };
+    } catch (err) {
+        throw err;
     }
 });
 
@@ -62,6 +124,7 @@ app.listen(3000, () => {
 ```
 
 ## Custom throw error
+
 ```js
 
 // PaymentRequiredError.js
@@ -85,19 +148,14 @@ module.exports = PaymentRequiredError;
 
 const PaymentRequiredError = require("./PaymentRequiredError");
 
-router.get('/user-payment', async (ctx, next) => {
-    try {
-        const data = await findUserPayment();
-        if (!data) {
-            // throw to custom error
-            throw new PaymentRequiredError('User payment is required');
-        }
-        ctx.status = 200;
-        ctx.body = { statusCode: 200, data };
-    } catch (error) {
-        throw error;
+app.get('/user', ops.wrap(async (ctx) => {
+    const data = await findUserPayment();
+    if (!data) {
+        throw new PaymentRequiredError('User payment is required');
     }
-});
+    ctx.status = 200;
+    ctx.body = { statusCode: 200, data };
+}));
 
 ...
 
@@ -110,14 +168,14 @@ Now, you can see response error in json or you can use template engine like ejs 
 {
     "statusCode": 404,
     "name": "NotFoundError",
-    "message": "User Not Found"
+    "message": "query name not found. query name is required"
 }
 
 // example response error if debug = true :
 {
     "statusCode": 404,
     "name": "NotFoundError",
-    "message": "User Not Found",
+    "message": "query name not found. query name is required",
     "debug": {
         "stack": [
             "at Z:\\nodejs\\ops-error\\example\\koa\\index.js:23:19"
@@ -138,6 +196,73 @@ Now, you can see response error in json or you can use template engine like ejs 
     }
 }
 ```
+
+## Example Config
+
+```js
+
+...
+
+const ops = require('ops-error');
+
+ops.config({
+    // debugging
+    useDebug: true,
+    // logging = Boolean or (log) => void
+    useLogging: (log) => {
+        // ops.print(log);
+        // saveLogErrorAsString(JSON.stringify(log));
+    },
+    // rename response key. the default is { statusCode, name, message }.
+    useRenameResponse: {
+        // rename statusCode to code
+        statusCode: 'code',
+        // rename name to error
+        name: 'error'
+    },
+    useErrorResponse: (err, ctx) => {
+        const data = ops.getError(err, ctx.request);
+        // after useRenameResponse is configured. response was change.
+        // console.log(data)
+        // {
+        //     "code": 404,
+        //     "error": "NotFoundError",
+        //     "message": "query name not found. query name is required"
+        // }
+        ctx.status = data.code;
+        ctx.body = data;
+    }
+});
+
+...
+```
+## List Error Available In This Library
+
+|Class |Code |
+|--- |--- |
+|`BadRequestError`|400|
+|`UnauthorizedError`|401|
+|`ForbiddenError`|403|
+|`NotFoundError`|404|
+|`MethodNotAllowedError`|405|
+|`RequestTimeoutError`|408|
+|`ConflictError`|409|
+|`UnsupportedMediaTypeError`|415|
+|`UnprocessableEntityError`|422|
+|`InternalServerError`|500|
+|`NotImplementedError`|501|
+|`BadGatewayError`|502|
+|`ServiceUnavailableError`|503|
+
+## Method
+
+|Name |Description |
+|--- |--- |
+|`ops.config`|Configure ops error. Example =>  `ops.config({ yourconfig })`|
+|`ops.getError`|Display error status, name and message. Example =>  `const data = ops.getError(err, req?);`|
+|`ops.print`|print in terminal. Example => `ops.print(data)`|
+|`ops.wrap`|Wrap an asynchronous without try and catch. Example => `ops.wrap((req, res) => res;)`|
+|`ops.next`|Optional if an function using try and catch block. Example => `ops.next(err, req, res)`|
 
 You can find in example folder. <br>
 https://github.com/herudi/ops-error/tree/master/example/koa
