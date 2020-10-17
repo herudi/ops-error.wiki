@@ -13,31 +13,82 @@ yarn add fastify ops-error
 
 ```js
 const fastify = require('fastify');
-const { BadRequestError, getOpsError } = require('ops-error');
+const ops = require('ops-error');
 // or esm and typescript
-// import { BadRequestError, getOpsError } from "ops-error";
+// import ops from 'ops-error';
+
+ops.config({
+    useDebug: false,
+    // useErrorResponse is error handling
+    useErrorResponse: (error, request, reply) => {
+        const data = ops.getError(error, request);
+        return reply.status(data.statusCode).send(data);
+    }
+});
 
 const app = fastify();
 
-// handling error
+// with wrapper (without try and catch block)
+app.get('/user', ops.wrap((request, reply) => {
+    if (!request.query.name) {
+        throw new ops.NotFoundError('query name not found. query name is required');
+    }
+    return reply.send({ statusCode: 200, data: request.query.name });
+}));
+
+// without wrapper (with try and catch block)
+app.get('/user2', (request, reply) => {
+    try {
+        if (!request.query.name) {
+            throw new ops.NotFoundError('query name not found. query name is required');
+        }
+        return reply.send({ statusCode: 200, data: request.query.name });
+    } catch (error) {
+        return ops.next(error, request, reply);
+    }
+});
+
+app.listen(3000, () => {
+    console.log('Success running ' + 3000);
+});
+
+```
+
+## Usage with native fastify error handling
+Just change useErrorResponse to false or remove useErrorResponse from config.
+```js
+
+const fastify = require('fastify');
+const ops = require('ops-error');
+
+ops.config({
+    useDebug: false,
+    useErrorResponse: false
+});
+
+const app = fastify();
+
+// handling error with fastify
 app.setErrorHandler((error, request, reply) => {
-    // optional config
-    const option = { 
-        debug: true,
-        request: request,
-        // logging: (log) => saveLogAsString(JSON.stringify(log))
-    };
-    const data = getOpsError(error, option);
+    const data = ops.getError(error, request);
     return reply.status(data.statusCode).send(data);
 });
 
-// router
-app.get('/user', (request, reply) => {
+// with wrapper (without try and catch block)
+app.get('/user', ops.wrap((request, reply) => {
+    if (!request.query.name) {
+        throw new ops.NotFoundError('query name not found. query name is required');
+    }
+    return reply.send({ statusCode: 200, data: request.query.name });
+}));
+
+// without wrapper (with try and catch block)
+app.get('/user2', (request, reply) => {
     try {
         if (!request.query.name) {
-            throw new BadRequestError('Bad request. query name is required');
+            throw new ops.NotFoundError('query name not found. query name is required');
         }
-        return reply.send({statusCode: 200, data: request.query.name});
+        return reply.send({ statusCode: 200, data: request.query.name });
     } catch (error) {
         throw error;
     }
@@ -50,6 +101,7 @@ app.listen(3000, () => {
 ```
 
 ## Custom throw error
+
 ```js
 
 // PaymentRequiredError.js
@@ -73,18 +125,13 @@ module.exports = PaymentRequiredError;
 
 const PaymentRequiredError = require("./PaymentRequiredError");
 
-app.get('/user-payment', async (request, reply) => {
-    try {
-        const data = await findUserPayment();
-        if (!data) {
-            // throw to custom error
-            throw new PaymentRequiredError('User payment is required');
-        }
-        return reply.send({ statusCode: 200, data });
-    } catch (error) {
-        throw error;
+app.get('/user', ops.wrap(async (request, reply) => {
+    const data = await findUserPayment();
+    if (!data) {
+        throw new PaymentRequiredError('User payment is required');
     }
-});
+    return reply.send({ statusCode: 200, data });
+}));
 
 ...
 
@@ -97,14 +144,14 @@ Now, you can see response error in json or you can use template engine like ejs 
 {
     "statusCode": 404,
     "name": "NotFoundError",
-    "message": "User Not Found"
+    "message": "query name not found. query name is required"
 }
 
 // example response error if debug = true :
 {
     "statusCode": 404,
     "name": "NotFoundError",
-    "message": "User Not Found",
+    "message": "query name not found. query name is required",
     "debug": {
         "stack": [
             "at Z:\\nodejs\\ops-error\\example\\fastify\\index.js:23:19"
@@ -125,6 +172,72 @@ Now, you can see response error in json or you can use template engine like ejs 
     }
 }
 ```
+
+## Example Config
+
+```js
+
+...
+
+const ops = require('ops-error');
+
+ops.config({
+    // debugging
+    useDebug: true,
+    // logging = Boolean or (log) => void
+    useLogging: (log) => {
+        // ops.print(log);
+        // saveLogErrorAsString(JSON.stringify(log));
+    },
+    // rename response key. the default is { statusCode, name, message }.
+    useRenameResponse: {
+        // rename statusCode to code
+        statusCode: 'code',
+        // rename name to error
+        name: 'error'
+    },
+    useErrorResponse: (error, request, reply) => {
+        const data = ops.getError(error, request);
+        // after useRenameResponse is configured. response was change.
+        // console.log(data)
+        // {
+        //     "code": 404,
+        //     "error": "NotFoundError",
+        //     "message": "query name not found. query name is required"
+        // }
+        return reply.status(data.code).send(data);
+    }
+});
+
+...
+```
+## List Error Available In This Library
+
+|Class |Code |
+|--- |--- |
+|`BadRequestError`|400|
+|`UnauthorizedError`|401|
+|`ForbiddenError`|403|
+|`NotFoundError`|404|
+|`MethodNotAllowedError`|405|
+|`RequestTimeoutError`|408|
+|`ConflictError`|409|
+|`UnsupportedMediaTypeError`|415|
+|`UnprocessableEntityError`|422|
+|`InternalServerError`|500|
+|`NotImplementedError`|501|
+|`BadGatewayError`|502|
+|`ServiceUnavailableError`|503|
+
+## Method
+
+|Name |Description |
+|--- |--- |
+|`ops.config`|Configure ops error. Example =>  `ops.config({ yourconfig })`|
+|`ops.getError`|Display error status, name and message. Example =>  `const data = ops.getError(err, req?);`|
+|`ops.print`|print in terminal. Example => `ops.print(data)`|
+|`ops.wrap`|Wrap an asynchronous without try and catch. Example => `ops.wrap((req, res) => res;)`|
+|`ops.next`|Optional if an function using try and catch block. Example => `ops.next(err, req, res)`|
 
 You can find in example folder. <br>
 https://github.com/herudi/ops-error/tree/master/example/fastify
